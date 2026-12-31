@@ -367,6 +367,29 @@ class BasePipelineTest(object):
         assert header[:6] == ['CHI2', 'AV', 'SC', 'MODEL_NAME', 'APERTURE_AU', 'par1']
 
 
+@pytest.mark.parametrize('aperture_dependent', [False, True])
+def test_wavelength_filters_version_1(tmp_path, aperture_dependent):
+    from ..models import Models, load_parameter_table
+    from ..sed import SED
+
+    directory = str(tmp_path)
+    generate_random_models_1(directory, aperture_dependent=aperture_dependent)
+    wavelengths = [551 * u.nm, 12. * u.micron]
+    # At 1 kpc, 0.01 arcsec corresponds to the first aperture (10 au).
+    filters = [{'wav': wav, 'aperture_arcsec': 0.01} for wav in wavelengths]
+    models = Models.read(directory, filters, distance_range=[1., 1.] * u.kpc)
+
+    names = load_parameter_table(directory)['MODEL_NAME']
+    np.testing.assert_array_equal(models.names, names)
+    np.testing.assert_allclose(models.wavelengths.to_value(u.micron), [0.551, 12.])
+    for i, name in enumerate(names):
+        # The last generated model samples a different wavelength grid.
+        sed = SED.read(str(tmp_path / 'seds' / (name + '_sed.fits')), unit_flux=u.mJy)
+        indices = [np.argmin(np.abs(sed.wav - wav)) for wav in wavelengths]
+        np.testing.assert_allclose(models.fluxes[i].to_value(u.mJy).ravel(),
+                                   sed.flux[0, indices].to_value(u.mJy))
+
+
 class TestApertureIndependentPipeline1(BasePipelineTest):
 
     aperture_dependent = False

@@ -83,6 +83,10 @@ The following is a complete example showing how to use the
 .. note:: in the filter list, you can also specify wavelengths as Astropy
           :class:`~astropy.units.Quantity` instances. If you do this, the SED
           wavelength closest to that specified will be used in the fitting.
+          For version 1 model packages this requires the individual files
+          in ``seds/``. The nearest wavelength is selected separately for
+          each model, even when their wavelength grids differ. You can mix
+          wavelengths and named filters in the same fit.
 
 .. note:: if you do not specify the columns and units when reading in the
           extinction, the first two columns are read and are assumed to be in

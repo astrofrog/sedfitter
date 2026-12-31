@@ -14,6 +14,7 @@ from .utils.validator import validate_array
 from .fit_info import FitInfo
 from .utils.io import read_table
 from .sed.helpers import parse_unit_safe
+from .sed import SED
 
 __all__ = ['Models']
 
@@ -187,19 +188,23 @@ class Models(object):
 
         m.wavelengths = np.zeros(len(filters)) * u.micron
 
+        monochromatic = _read_monochromatic_v1(directory, filters, modpar.get('length_subdir', 0))
         for ifilt, filt in enumerate(filters):
 
-            filename = '%s/convolved/%s.fits' % (directory, filt['name'])
+            if ifilt in monochromatic:
+                conv = monochromatic.pop(ifilt)
+            else:
+                filename = '%s/convolved/%s.fits' % (directory, filt['name'])
 
-            if not os.path.exists(filename):
-                if os.path.exists(filename + '.gz'):
-                    filename += '.gz'
-                else:
-                    raise Exception("File not found: " + filename)
+                if not os.path.exists(filename):
+                    if os.path.exists(filename + '.gz'):
+                        filename += '.gz'
+                    else:
+                        raise Exception("File not found: " + filename)
 
-            print("   Reading " + filename)
+                print("   Reading " + filename)
 
-            conv = ConvolvedFluxes.read(filename)
+                conv = ConvolvedFluxes.read(filename)
 
             if ifilt == 0:
                 if m.n_distances is None:
@@ -430,6 +435,31 @@ class Models(object):
         info.sort()
 
         return info
+
+
+def _read_monochromatic_v1(directory, filters, length_subdir):
+    """Sample all requested wavelengths in a single pass over the individual SEDs."""
+    wavelengths = {i: filt['wav'] for i, filt in enumerate(filters) if 'name' not in filt}
+    if not wavelengths:
+        return {}
+
+    # Keep the same model order as the precomputed, named filters.
+    names = np.char.strip(load_parameter_table(os.fspath(directory))['MODEL_NAME'])
+    fluxes = {}
+    for row, name in enumerate(names):
+        filename = os.path.join(directory, 'seds', name[:length_subdir], name + '_sed.fits')
+        sed = SED.read(filename, unit_flux=u.mJy)
+        if row == 0:
+            for i, wav in wavelengths.items():
+                fluxes[i] = MonochromaticFluxes(wavelength=wav, model_names=names,
+                                                apertures=sed.apertures, initialize_arrays=True)
+
+        # Individual SEDs need not share a wavelength grid.
+        for i, wav in wavelengths.items():
+            index = np.argmin(np.abs(sed.wav - wav))
+            fluxes[i].flux[row] = sed.flux[:, index]
+            fluxes[i].error[row] = sed.error[:, index]
+    return fluxes
 
 
 def load_parameter_table(model_dir):
